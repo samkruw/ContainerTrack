@@ -916,6 +916,7 @@
       <button class="icon-btn" data-close="moreSheet">✕</button>
     </div>
     <div class="more-grid">
+      <button class="more-tile" id="backupBtn" type="button"><span>↓</span><strong>Backup exportieren</strong><small>Aufträge, Fotos und Logger-Timer sichern</small></button>
       <button class="more-tile" id="moreInstallBtn" type="button"><span>↓</span><strong>App installieren</strong><small>PWA auf dem Smartphone installieren</small></button>
       <button class="more-tile" id="moreHistoryBtn" type="button"><span>▣</span><strong>Lokale Aufträge</strong><small>Gespeicherte Vorgänge öffnen</small></button>
       <button class="more-tile" id="moreNewBtn" type="button"><span>＋</span><strong>Neuer Vorgang</strong><small>Neue Lieferung oder Return starten</small></button>
@@ -926,6 +927,7 @@
 
 <div id="toast" class="toast"></div>
 
+<script src="./backup.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
 <script>
 (() => {
@@ -1052,6 +1054,7 @@
   function scheduleSave(){
     clearTimeout(saveTimer);
     saveTimer=setTimeout(async()=>{
+      saveTimer=null;
       if(!state.jobId) return;
       state.updatedAt=Date.now();
       try{await dbPut(snapshot())}catch(err){console.error(err);toast("Lokales Speichern fehlgeschlagen.")}
@@ -2032,6 +2035,29 @@
     });
     $("moreNewBtn").addEventListener("click",()=>{
       closeModal("moreSheet");$("newBtn").click();
+    });
+    $("backupBtn").addEventListener("click", async event => {
+      const button = event.currentTarget;
+      button.disabled = true;
+      try {
+        const pending = saveTimer && state.jobId ? structuredClone(snapshot()) : null;
+        const local = Object.create(null);
+        for (let i = 0; i < localStorage.length; i++) {
+          const key = localStorage.key(i);
+          if (key?.startsWith("containertrack-")) local[key] = localStorage.getItem(key);
+        }
+        const jobs = await dbAll();
+        if (pending) {
+          const index = jobs.findIndex(job => job.jobId === pending.jobId);
+          if (index < 0) jobs.push(pending);
+          else jobs[index] = {...jobs[index], ...pending};
+        }
+        const file = await ContainerTrackBackup.create(jobs, local);
+        const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+        downloadBlob(file, `ContainerTrack-${stamp}.ctbackup`);
+        toast("Backup zum Download bereit.");
+      } catch (error) { toast("Backup fehlgeschlagen: " + error.message); }
+      finally { button.disabled = false; }
     });
     $("moreInstallBtn").addEventListener("click",()=>{
       closeModal("moreSheet");$("installBtn").click();
